@@ -1,0 +1,179 @@
+version: '3.8'
+
+# GPU-kiihdytetty versio AI RAG -järjestelmästä
+# Vaatii NVIDIA GPU:n ja container toolkit asennuksen
+
+services:
+  # Ollama GPU-tuella
+  ollama-gpu:
+    image: docker.io/ollama/ollama:latest
+    container_name: ollama-gpu
+    security_opt:
+      - label=disable
+    # GPU-asetukset Podmanille
+    devices:
+      - /dev/nvidia0:/dev/nvidia0
+      - /dev/nvidiactl:/dev/nvidiactl
+      - /dev/nvidia-uvm:/dev/nvidia-uvm
+      - /dev/nvidia-uvm-tools:/dev/nvidia-uvm-tools
+      - /dev/nvidia-modeset:/dev/nvidia-modeset
+    volumes:
+      - ${HOME}/.local/share/ai-rag-gpu/models:/root/.ollama:Z
+      - /usr/bin/nvidia-smi:/usr/bin/nvidia-smi:ro
+      - /usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1:/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1:ro
+    ports:
+      - "11435:11434"
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+      - HOME=/root
+      # GPU-spesifiset ympäristömuuttujat
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - CUDA_VISIBLE_DEVICES=0
+      # Ollama GPU-asetukset
+      - OLLAMA_NUM_GPU=1
+      - OLLAMA_GPU_LAYERS=999
+      - OLLAMA_CUDA_COMPUTE_CAPABILITY=7.5
+    networks:
+      - rag-gpu-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    # Resurssirajoitukset
+    deploy:
+      resources:
+        limits:
+          memory: 16G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Open WebUI GPU-versiolla
+  open-webui-gpu:
+    image: ghcr.io/open-webui/open-webui:cuda
+    container_name: open-webui-gpu
+    security_opt:
+      - label=disable
+    # GPU-tuki
+    devices:
+      - /dev/nvidia0:/dev/nvidia0
+      - /dev/nvidiactl:/dev/nvidiactl
+      - /dev/nvidia-uvm:/dev/nvidia-uvm
+    volumes:
+      - ${HOME}/.local/share/ai-rag-gpu/data:/app/backend/data:Z
+      - ${HOME}/.local/share/ai-rag-gpu/documents:/app/backend/documents:Z
+    ports:
+      - "3001:8080"
+    environment:
+      - OLLAMA_BASE_URL=http://ollama-gpu:11434
+      - ENABLE_RAG_WEB_SEARCH=true
+      - RAG_EMBEDDING_MODEL=nomic-embed-text:latest
+      - DOCS_DIR=/app/backend/documents
+      - ENABLE_LOCAL_WEB_FETCH=true
+      # RAG-optimoinnit GPU:lle
+      - CHUNK_SIZE=2000
+      - CHUNK_OVERLAP=200
+      - TOP_K=10
+      - RELEVANCE_THRESHOLD=0.6
+      - ENABLE_ADMIN_EXPORT=true
+      - DEFAULT_MODELS=llama3.2:latest,mistral:latest,codellama:7b-instruct
+      - WEBUI_AUTH=false
+      - HOME=/app
+      # GPU-asetukset
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - USE_CUDA_DOCKER=true
+      - CUDA_DOCKER_ARCH=sm_75
+    networks:
+      - rag-gpu-network
+    depends_on:
+      - ollama-gpu
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+
+  # ChromaDB GPU-optimoinnilla
+  chromadb-gpu:
+    image: docker.io/chromadb/chroma:latest
+    container_name: chromadb-gpu
+    security_opt:
+      - label=disable
+    volumes:
+      - ${HOME}/.local/share/ai-rag-gpu/chroma_data:/chroma/chroma:Z
+    environment:
+      - IS_PERSISTENT=TRUE
+      - PERSIST_DIRECTORY=/chroma/chroma
+      - ANONYMIZED_TELEMETRY=FALSE
+      - ALLOW_RESET=TRUE
+      # Suuremmat batch-koot GPU:lle
+      - CHROMA_SERVER_BATCH_SIZE=1000
+      - CHROMA_SERVER_MAX_BATCH_SIZE=10000
+    ports:
+      - "8001:8000"
+    networks:
+      - rag-gpu-network
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+  # Qdrant GPU-optimoinnilla
+  qdrant-gpu:
+    image: docker.io/qdrant/qdrant:latest
+    container_name: qdrant-gpu
+    security_opt:
+      - label=disable
+    ports:
+      - "6335:6333"
+      - "6336:6334"
+    volumes:
+      - ${HOME}/.local/share/ai-rag-gpu/qdrant_data:/qdrant/storage:Z
+      - ${HOME}/.local/share/ai-rag-gpu/qdrant_snapshots:/qdrant/snapshots:Z
+    environment:
+      - QDRANT__LOG_LEVEL=INFO
+      # GPU-optimoinnit
+      - QDRANT__SERVICE__MAX_REQUEST_SIZE_MB=100
+      - QDRANT__SERVICE__MAX_WORKERS=8
+      - QDRANT__STORAGE__PERFORMANCE__INDEXING_THRESHOLD_KB=20000
+      - QDRANT__STORAGE__OPTIMIZERS__INDEXING_THRESHOLD=20000
+    networks:
+      - rag-gpu-network
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+  # NVIDIA GPU monitorointi (valinnainen)
+  gpu-monitor:
+    image: docker.io/utkuozdemir/nvidia_gpu_exporter:1.2.1
+    container_name: gpu-monitor
+    security_opt:
+      - label=disable
+    devices:
+      - /dev/nvidiactl:/dev/nvidiactl
+      - /dev/nvidia0:/dev/nvidia0
+    volumes:
+      - /usr/bin/nvidia-smi:/usr/bin/nvidia-smi:ro
+      - /usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1:/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1:ro
+    ports:
+      - "9835:9835"
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=utility
+    networks:
+      - rag-gpu-network
+    restart: unless-stopped
+
+networks:
+  rag-gpu-network:
+    driver: bridge
+    name: ai-rag-gpu-network

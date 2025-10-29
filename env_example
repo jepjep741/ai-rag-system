@@ -1,0 +1,24 @@
+# Ollama asetukset
+OLLAMA_HOST=0.0.0.0
+OLLAMA_MODELS=llama3.2:latest,mistral:latest,nomic-embed-text:latest
+
+# Open WebUI asetukset
+WEBUI_PORT=3000
+WEBUI_AUTH=false
+WEBUI_NAME=Paikallinen AI RAG
+
+# RAG asetukset
+RAG_EMBEDDING_MODEL=nomic-embed-text:latest
+RAG_CHUNK_SIZE=1500
+RAG_CHUNK_OVERLAP=100
+RAG_TOP_K=5
+RAG_RELEVANCE_THRESHOLD=0.5
+
+# Vektoritietokanta
+VECTOR_DB=chromadb
+CHROMA_PORT=8000
+QDRANT_PORT=6333
+
+# Resurssirajoitukset
+OLLAMA_MEMORY_LIMIT=8G
+WEBUI_MEMORY_LIMIT=2G

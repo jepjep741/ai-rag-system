@@ -1,0 +1,125 @@
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: ai-rag-custom-build
+  namespace: ai-rag
+  labels:
+    app: ai-rag
+    component: build
+spec:
+  nodeSelector: null
+  output:
+    to:
+      kind: ImageStreamTag
+      name: 'ai-rag-custom:latest'
+  resources:
+    limits:
+      cpu: "2"
+      memory: 4Gi
+    requests:
+      cpu: "1"
+      memory: 2Gi
+  successfulBuildsHistoryLimit: 5
+  failedBuildsHistoryLimit: 3
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Dockerfile
+      env:
+      - name: BUILD_DATE
+        value: "$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+      - name: VERSION
+        value: "latest"
+  postCommit: {}
+  source:
+    type: Git
+    git:
+      uri: 'https://github.com/your-org/ai-rag-system.git'
+      ref: main
+    contextDir: /
+  triggers:
+  - type: GitHub
+    github:
+      secret: ai-rag-webhook-secret
+  - type: Generic
+    generic:
+      secret: ai-rag-generic-secret
+  - type: ConfigChange
+  - type: ImageChange
+    imageChange: {}
+  runPolicy: Serial
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ai-rag-build-secrets
+  namespace: ai-rag
+type: Opaque
+stringData:
+  webhook-secret: "change-this-webhook-secret"
+  generic-secret: "change-this-generic-secret"
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: ollama-models-loader
+  namespace: ai-rag
+  labels:
+    app: ollama
+    component: models-loader
+spec:
+  output:
+    to:
+      kind: ImageStreamTag
+      name: 'ollama:models-loaded'
+  resources:
+    limits:
+      cpu: "4"
+      memory: 8Gi
+    requests:
+      cpu: "2"
+      memory: 4Gi
+  strategy:
+    type: Docker
+    dockerStrategy:
+      from:
+        kind: ImageStreamTag
+        name: 'ollama:latest'
+      dockerfilePath: |
+        FROM ollama/ollama:latest
+
+        # Pre-load models into the image
+        RUN ollama serve & \
+            sleep 5 && \
+            ollama pull phi3:mini && \
+            ollama pull llama3.2:latest && \
+            ollama pull nomic-embed-text:latest && \
+            pkill ollama
+
+        EXPOSE 11434
+        ENTRYPOINT ["/bin/ollama"]
+        CMD ["serve"]
+  source:
+    type: Dockerfile
+    dockerfile: |
+      FROM ollama/ollama:latest
+
+      # Pre-load models into the image
+      RUN ollama serve & \
+          sleep 5 && \
+          ollama pull phi3:mini && \
+          ollama pull llama3.2:latest && \
+          ollama pull nomic-embed-text:latest && \
+          pkill ollama
+
+      EXPOSE 11434
+      ENTRYPOINT ["/bin/ollama"]
+      CMD ["serve"]
+  triggers:
+  - type: ConfigChange
+  - type: ImageChange
+    imageChange:
+      from:
+        kind: ImageStreamTag
+        name: 'ollama:latest'
+  runPolicy: Serial

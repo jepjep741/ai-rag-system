@@ -1,0 +1,100 @@
+version: '3.8'
+
+# Rootless Podman versio AI RAG -järjestelmästä
+# Käytä: podman-compose up -d
+
+services:
+  # Ollama palvelu - paikallinen LLM
+  ollama:
+    image: docker.io/ollama/ollama:latest
+    container_name: ollama
+    security_opt:
+      - label=disable
+    volumes:
+      - ${HOME}/.local/share/ai-rag/models:/root/.ollama:Z
+    ports:
+      - "11434:11434"
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+      - HOME=/root
+    networks:
+      - rag-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Open WebUI - käyttöliittymä
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    security_opt:
+      - label=disable
+    volumes:
+      - ${HOME}/.local/share/ai-rag/data:/app/backend/data:Z
+      - ${HOME}/.local/share/ai-rag/documents:/app/backend/documents:Z
+    ports:
+      - "3000:8080"
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - ENABLE_RAG_WEB_SEARCH=true
+      - RAG_EMBEDDING_MODEL=nomic-embed-text:latest
+      - DOCS_DIR=/app/backend/documents
+      - ENABLE_LOCAL_WEB_FETCH=true
+      - CHUNK_SIZE=1500
+      - CHUNK_OVERLAP=100
+      - TOP_K=5
+      - RELEVANCE_THRESHOLD=0.5
+      - ENABLE_ADMIN_EXPORT=true
+      - DEFAULT_MODELS=llama3.2:latest,mistral:latest
+      - WEBUI_AUTH=false
+      - HOME=/app
+    networks:
+      - rag-network
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+  # ChromaDB vektoritietokanta
+  chromadb:
+    image: docker.io/chromadb/chroma:latest
+    container_name: chromadb
+    security_opt:
+      - label=disable
+    volumes:
+      - ${HOME}/.local/share/ai-rag/chroma_data:/chroma/chroma:Z
+    environment:
+      - IS_PERSISTENT=TRUE
+      - PERSIST_DIRECTORY=/chroma/chroma
+      - ANONYMIZED_TELEMETRY=FALSE
+      - ALLOW_RESET=TRUE
+    ports:
+      - "8000:8000"
+    networks:
+      - rag-network
+    restart: unless-stopped
+
+  # Qdrant vektoritietokanta (vaihtoehto)
+  qdrant:
+    image: docker.io/qdrant/qdrant:latest
+    container_name: qdrant
+    security_opt:
+      - label=disable
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - ${HOME}/.local/share/ai-rag/qdrant_data:/qdrant/storage:Z
+      - ${HOME}/.local/share/ai-rag/qdrant_snapshots:/qdrant/snapshots:Z
+    environment:
+      - QDRANT__LOG_LEVEL=INFO
+    networks:
+      - rag-network
+    restart: unless-stopped
+
+networks:
+  rag-network:
+    driver: bridge
+    name: ai-rag-network

@@ -1,0 +1,120 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: webui-data-pvc
+  namespace: ai-rag
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: standard
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: webui-docs-pvc
+  namespace: ai-rag
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: standard
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: webui-config
+  namespace: ai-rag
+data:
+  OLLAMA_BASE_URL: "http://ollama:11434"
+  ENABLE_RAG_WEB_SEARCH: "true"
+  RAG_EMBEDDING_MODEL: "nomic-embed-text:latest"
+  ENABLE_LOCAL_WEB_FETCH: "true"
+  CHUNK_SIZE: "1500"
+  CHUNK_OVERLAP: "100"
+  TOP_K: "5"
+  RELEVANCE_THRESHOLD: "0.5"
+  ENABLE_ADMIN_EXPORT: "true"
+  DEFAULT_MODELS: "llama3.2:latest,mistral:latest,phi3:mini"
+  WEBUI_AUTH: "false"
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: open-webui
+  namespace: ai-rag
+  labels:
+    app: open-webui
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: open-webui
+  template:
+    metadata:
+      labels:
+        app: open-webui
+    spec:
+      containers:
+      - name: open-webui
+        image: ghcr.io/open-webui/open-webui:main
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8080
+          name: web
+        envFrom:
+        - configMapRef:
+            name: webui-config
+        volumeMounts:
+        - name: data
+          mountPath: /app/backend/data
+        - name: docs
+          mountPath: /app/backend/documents
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1"
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 60
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: webui-data-pvc
+      - name: docs
+        persistentVolumeClaim:
+          claimName: webui-docs-pvc
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui
+  namespace: ai-rag
+spec:
+  selector:
+    app: open-webui
+  ports:
+  - port: 8080
+    targetPort: 8080
+    name: web
+  type: NodePort

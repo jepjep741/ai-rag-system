@@ -1,0 +1,483 @@
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: ai-rag-system
+  namespace: ai-rag
+  annotations:
+    openshift.io/display-name: "AI RAG System"
+    openshift.io/documentation-url: "https://github.com/your-org/ai-rag-system"
+    openshift.io/long-description: "Complete AI RAG system with Ollama LLM, Open WebUI, and vector databases"
+    openshift.io/provider-display-name: "AI RAG Team"
+    openshift.io/support-url: "https://github.com/your-org/ai-rag-system/issues"
+    description: "AI RAG System with Ollama, Open WebUI, ChromaDB and Qdrant"
+    iconClass: "icon-ai"
+    tags: "ai,llm,rag,ollama,chromadb,qdrant"
+message: "AI RAG System has been deployed to your project. Access URL: https://${APPLICATION_DOMAIN}"
+labels:
+  app: ai-rag
+  template: ai-rag-system
+objects:
+# Ollama DeploymentConfig
+- apiVersion: apps.openshift.io/v1
+  kind: DeploymentConfig
+  metadata:
+    name: ${OLLAMA_SERVICE_NAME}
+    labels:
+      app: ${APPLICATION_NAME}
+      component: llm
+  spec:
+    replicas: "${{OLLAMA_REPLICAS}}"
+    selector:
+      app: ${APPLICATION_NAME}
+      deploymentconfig: ${OLLAMA_SERVICE_NAME}
+    strategy:
+      type: Recreate
+    template:
+      metadata:
+        labels:
+          app: ${APPLICATION_NAME}
+          deploymentconfig: ${OLLAMA_SERVICE_NAME}
+      spec:
+        containers:
+        - name: ollama
+          image: ${OLLAMA_IMAGE}
+          imagePullPolicy: Always
+          ports:
+          - containerPort: 11434
+            protocol: TCP
+          env:
+          - name: OLLAMA_HOST
+            value: "0.0.0.0"
+          - name: OLLAMA_KEEP_ALIVE
+            value: "${OLLAMA_KEEP_ALIVE}"
+          - name: OLLAMA_NUM_PARALLEL
+            value: "${OLLAMA_NUM_PARALLEL}"
+          resources:
+            requests:
+              memory: ${OLLAMA_MEMORY_REQUEST}
+              cpu: ${OLLAMA_CPU_REQUEST}
+            limits:
+              memory: ${OLLAMA_MEMORY_LIMIT}
+              cpu: ${OLLAMA_CPU_LIMIT}
+          volumeMounts:
+          - name: ollama-data
+            mountPath: /root/.ollama
+        volumes:
+        - name: ollama-data
+          persistentVolumeClaim:
+            claimName: ${OLLAMA_SERVICE_NAME}-pvc
+        serviceAccountName: ${SERVICE_ACCOUNT}
+    triggers:
+    - type: ConfigChange
+
+# Ollama Service
+- apiVersion: v1
+  kind: Service
+  metadata:
+    name: ${OLLAMA_SERVICE_NAME}
+    labels:
+      app: ${APPLICATION_NAME}
+  spec:
+    ports:
+    - name: api
+      port: 11434
+      targetPort: 11434
+    selector:
+      app: ${APPLICATION_NAME}
+      deploymentconfig: ${OLLAMA_SERVICE_NAME}
+
+# Ollama PVC
+- apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    name: ${OLLAMA_SERVICE_NAME}-pvc
+    labels:
+      app: ${APPLICATION_NAME}
+  spec:
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: ${OLLAMA_VOLUME_SIZE}
+    storageClassName: ${STORAGE_CLASS}
+
+# Open WebUI DeploymentConfig
+- apiVersion: apps.openshift.io/v1
+  kind: DeploymentConfig
+  metadata:
+    name: ${WEBUI_SERVICE_NAME}
+    labels:
+      app: ${APPLICATION_NAME}
+      component: ui
+  spec:
+    replicas: "${{WEBUI_REPLICAS}}"
+    selector:
+      app: ${APPLICATION_NAME}
+      deploymentconfig: ${WEBUI_SERVICE_NAME}
+    strategy:
+      type: Rolling
+    template:
+      metadata:
+        labels:
+          app: ${APPLICATION_NAME}
+          deploymentconfig: ${WEBUI_SERVICE_NAME}
+      spec:
+        containers:
+        - name: open-webui
+          image: ${WEBUI_IMAGE}
+          imagePullPolicy: Always
+          ports:
+          - containerPort: 8080
+            protocol: TCP
+          env:
+          - name: OLLAMA_BASE_URL
+            value: "http://${OLLAMA_SERVICE_NAME}:11434"
+          - name: WEBUI_SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                name: ${APPLICATION_NAME}-secret
+                key: webui-secret-key
+          - name: ENABLE_RAG_WEB_SEARCH
+            value: "${ENABLE_RAG_WEB_SEARCH}"
+          - name: RAG_EMBEDDING_MODEL
+            value: "${RAG_EMBEDDING_MODEL}"
+          - name: CHUNK_SIZE
+            value: "${CHUNK_SIZE}"
+          - name: TOP_K
+            value: "${TOP_K}"
+          - name: WEBUI_AUTH
+            value: "${WEBUI_AUTH}"
+          - name: DEFAULT_MODELS
+            value: "${DEFAULT_MODELS}"
+          - name: CHROMA_HTTP_HOST
+            value: ${CHROMADB_SERVICE_NAME}
+          - name: CHROMA_HTTP_PORT
+            value: "8000"
+          resources:
+            requests:
+              memory: ${WEBUI_MEMORY_REQUEST}
+              cpu: ${WEBUI_CPU_REQUEST}
+            limits:
+              memory: ${WEBUI_MEMORY_LIMIT}
+              cpu: ${WEBUI_CPU_LIMIT}
+          volumeMounts:
+          - name: webui-data
+            mountPath: /app/backend/data
+        volumes:
+        - name: webui-data
+          persistentVolumeClaim:
+            claimName: ${WEBUI_SERVICE_NAME}-pvc
+        serviceAccountName: ${SERVICE_ACCOUNT}
+    triggers:
+    - type: ConfigChange
+
+# Open WebUI Service
+- apiVersion: v1
+  kind: Service
+  metadata:
+    name: ${WEBUI_SERVICE_NAME}
+    labels:
+      app: ${APPLICATION_NAME}
+  spec:
+    ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+    selector:
+      app: ${APPLICATION_NAME}
+      deploymentconfig: ${WEBUI_SERVICE_NAME}
+
+# Open WebUI PVC
+- apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    name: ${WEBUI_SERVICE_NAME}-pvc
+    labels:
+      app: ${APPLICATION_NAME}
+  spec:
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: ${WEBUI_VOLUME_SIZE}
+    storageClassName: ${STORAGE_CLASS}
+
+# ChromaDB DeploymentConfig
+- apiVersion: apps.openshift.io/v1
+  kind: DeploymentConfig
+  metadata:
+    name: ${CHROMADB_SERVICE_NAME}
+    labels:
+      app: ${APPLICATION_NAME}
+      component: vectordb
+  spec:
+    replicas: 1
+    selector:
+      app: ${APPLICATION_NAME}
+      deploymentconfig: ${CHROMADB_SERVICE_NAME}
+    strategy:
+      type: Recreate
+    template:
+      metadata:
+        labels:
+          app: ${APPLICATION_NAME}
+          deploymentconfig: ${CHROMADB_SERVICE_NAME}
+      spec:
+        containers:
+        - name: chromadb
+          image: ${CHROMADB_IMAGE}
+          imagePullPolicy: Always
+          ports:
+          - containerPort: 8000
+            protocol: TCP
+          env:
+          - name: IS_PERSISTENT
+            value: "TRUE"
+          - name: ANONYMIZED_TELEMETRY
+            value: "FALSE"
+          resources:
+            requests:
+              memory: ${CHROMADB_MEMORY_REQUEST}
+              cpu: ${CHROMADB_CPU_REQUEST}
+            limits:
+              memory: ${CHROMADB_MEMORY_LIMIT}
+              cpu: ${CHROMADB_CPU_LIMIT}
+          volumeMounts:
+          - name: chromadb-data
+            mountPath: /chroma/chroma
+        volumes:
+        - name: chromadb-data
+          persistentVolumeClaim:
+            claimName: ${CHROMADB_SERVICE_NAME}-pvc
+        serviceAccountName: ${SERVICE_ACCOUNT}
+    triggers:
+    - type: ConfigChange
+
+# ChromaDB Service
+- apiVersion: v1
+  kind: Service
+  metadata:
+    name: ${CHROMADB_SERVICE_NAME}
+    labels:
+      app: ${APPLICATION_NAME}
+  spec:
+    ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+    selector:
+      app: ${APPLICATION_NAME}
+      deploymentconfig: ${CHROMADB_SERVICE_NAME}
+
+# ChromaDB PVC
+- apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    name: ${CHROMADB_SERVICE_NAME}-pvc
+    labels:
+      app: ${APPLICATION_NAME}
+  spec:
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: ${CHROMADB_VOLUME_SIZE}
+    storageClassName: ${STORAGE_CLASS}
+
+# Routes
+- apiVersion: route.openshift.io/v1
+  kind: Route
+  metadata:
+    name: ${APPLICATION_NAME}
+    labels:
+      app: ${APPLICATION_NAME}
+  spec:
+    host: ${APPLICATION_DOMAIN}
+    to:
+      kind: Service
+      name: ${WEBUI_SERVICE_NAME}
+    port:
+      targetPort: http
+    tls:
+      termination: ${TLS_TERMINATION}
+      insecureEdgeTerminationPolicy: Redirect
+
+# Secret
+- apiVersion: v1
+  kind: Secret
+  metadata:
+    name: ${APPLICATION_NAME}-secret
+    labels:
+      app: ${APPLICATION_NAME}
+  type: Opaque
+  stringData:
+    webui-secret-key: ${WEBUI_SECRET_KEY}
+
+# ServiceAccount
+- apiVersion: v1
+  kind: ServiceAccount
+  metadata:
+    name: ${SERVICE_ACCOUNT}
+    labels:
+      app: ${APPLICATION_NAME}
+
+parameters:
+# Application
+- name: APPLICATION_NAME
+  displayName: Application Name
+  description: The name of the application
+  value: ai-rag
+  required: true
+
+- name: APPLICATION_DOMAIN
+  displayName: Application Domain
+  description: The domain for the application route
+  value: ai-rag.apps.crc.testing
+  required: true
+
+- name: SERVICE_ACCOUNT
+  displayName: Service Account
+  description: Service account name
+  value: ai-rag-sa
+
+- name: STORAGE_CLASS
+  displayName: Storage Class
+  description: Storage class for persistent volumes
+  value: gp2
+
+- name: TLS_TERMINATION
+  displayName: TLS Termination
+  description: TLS termination type (edge, passthrough, reencrypt)
+  value: edge
+
+# Ollama
+- name: OLLAMA_SERVICE_NAME
+  displayName: Ollama Service Name
+  value: ollama
+
+- name: OLLAMA_IMAGE
+  displayName: Ollama Image
+  value: ollama/ollama:latest
+
+- name: OLLAMA_REPLICAS
+  displayName: Ollama Replicas
+  value: "1"
+
+- name: OLLAMA_VOLUME_SIZE
+  displayName: Ollama Volume Size
+  value: 20Gi
+
+- name: OLLAMA_MEMORY_REQUEST
+  displayName: Ollama Memory Request
+  value: 4Gi
+
+- name: OLLAMA_MEMORY_LIMIT
+  displayName: Ollama Memory Limit
+  value: 8Gi
+
+- name: OLLAMA_CPU_REQUEST
+  displayName: Ollama CPU Request
+  value: "2"
+
+- name: OLLAMA_CPU_LIMIT
+  displayName: Ollama CPU Limit
+  value: "4"
+
+- name: OLLAMA_KEEP_ALIVE
+  displayName: Ollama Keep Alive
+  value: 24h
+
+- name: OLLAMA_NUM_PARALLEL
+  displayName: Ollama Parallel Requests
+  value: "2"
+
+# Open WebUI
+- name: WEBUI_SERVICE_NAME
+  displayName: WebUI Service Name
+  value: open-webui
+
+- name: WEBUI_IMAGE
+  displayName: WebUI Image
+  value: ghcr.io/open-webui/open-webui:main
+
+- name: WEBUI_REPLICAS
+  displayName: WebUI Replicas
+  value: "1"
+
+- name: WEBUI_VOLUME_SIZE
+  displayName: WebUI Volume Size
+  value: 10Gi
+
+- name: WEBUI_MEMORY_REQUEST
+  displayName: WebUI Memory Request
+  value: 1Gi
+
+- name: WEBUI_MEMORY_LIMIT
+  displayName: WebUI Memory Limit
+  value: 2Gi
+
+- name: WEBUI_CPU_REQUEST
+  displayName: WebUI CPU Request
+  value: 500m
+
+- name: WEBUI_CPU_LIMIT
+  displayName: WebUI CPU Limit
+  value: "1"
+
+- name: WEBUI_SECRET_KEY
+  displayName: WebUI Secret Key
+  generate: expression
+  from: "[a-zA-Z0-9]{32}"
+
+- name: WEBUI_AUTH
+  displayName: Enable WebUI Authentication
+  value: "false"
+
+- name: ENABLE_RAG_WEB_SEARCH
+  displayName: Enable RAG Web Search
+  value: "true"
+
+- name: RAG_EMBEDDING_MODEL
+  displayName: RAG Embedding Model
+  value: nomic-embed-text:latest
+
+- name: CHUNK_SIZE
+  displayName: Document Chunk Size
+  value: "1500"
+
+- name: TOP_K
+  displayName: Top K Results
+  value: "5"
+
+- name: DEFAULT_MODELS
+  displayName: Default Models
+  value: "llama3.2:latest,phi3:mini"
+
+# ChromaDB
+- name: CHROMADB_SERVICE_NAME
+  displayName: ChromaDB Service Name
+  value: chromadb
+
+- name: CHROMADB_IMAGE
+  displayName: ChromaDB Image
+  value: chromadb/chroma:latest
+
+- name: CHROMADB_VOLUME_SIZE
+  displayName: ChromaDB Volume Size
+  value: 10Gi
+
+- name: CHROMADB_MEMORY_REQUEST
+  displayName: ChromaDB Memory Request
+  value: 1Gi
+
+- name: CHROMADB_MEMORY_LIMIT
+  displayName: ChromaDB Memory Limit
+  value: 2Gi
+
+- name: CHROMADB_CPU_REQUEST
+  displayName: ChromaDB CPU Request
+  value: 500m
+
+- name: CHROMADB_CPU_LIMIT
+  displayName: ChromaDB CPU Limit
+  value: "1"

@@ -1,0 +1,93 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: open-webui
+  namespace: ai-rag
+  labels:
+    app: open-webui
+  annotations:
+    haproxy.router.openshift.io/timeout: 600s
+    haproxy.router.openshift.io/balance: roundrobin
+    haproxy.router.openshift.io/disable_cookies: "true"
+spec:
+  host: ai-rag.apps.crc.testing
+  path: /
+  to:
+    kind: Service
+    name: open-webui
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: ollama-api
+  namespace: ai-rag
+  labels:
+    app: ollama
+  annotations:
+    haproxy.router.openshift.io/timeout: 600s
+spec:
+  host: ollama.apps.crc.testing
+  path: /
+  to:
+    kind: Service
+    name: ollama
+    weight: 100
+  port:
+    targetPort: api
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Allow
+  wildcardPolicy: None
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: chromadb-api
+  namespace: ai-rag
+  labels:
+    app: chromadb
+  annotations:
+    haproxy.router.openshift.io/timeout: 300s
+spec:
+  host: chromadb.apps.crc.testing
+  path: /
+  to:
+    kind: Service
+    name: chromadb
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Allow
+  wildcardPolicy: None
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: qdrant-api
+  namespace: ai-rag
+  labels:
+    app: qdrant
+  annotations:
+    haproxy.router.openshift.io/timeout: 300s
+spec:
+  host: qdrant.apps.crc.testing
+  path: /
+  to:
+    kind: Service
+    name: qdrant-lb
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Allow
+  wildcardPolicy: None

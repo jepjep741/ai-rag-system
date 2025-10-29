@@ -1,0 +1,185 @@
+apiVersion: apps.openshift.io/v1
+kind: DeploymentConfig
+metadata:
+  name: open-webui
+  namespace: ai-rag
+  labels:
+    app: open-webui
+    component: ui
+    version: main
+spec:
+  replicas: 1
+  selector:
+    app: open-webui
+    deploymentconfig: open-webui
+  strategy:
+    type: Rolling
+    rollingParams:
+      updatePeriodSeconds: 1
+      intervalSeconds: 1
+      timeoutSeconds: 600
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: open-webui
+        deploymentconfig: open-webui
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+    spec:
+      containers:
+      - name: open-webui
+        image: ghcr.io/open-webui/open-webui:main
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8080
+          protocol: TCP
+          name: http
+        env:
+        - name: OLLAMA_BASE_URL
+          value: "http://ollama:11434"
+        - name: WEBUI_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: webui-secret
+              key: secret-key
+        - name: ENABLE_RAG_WEB_SEARCH
+          value: "true"
+        - name: RAG_EMBEDDING_MODEL
+          value: "nomic-embed-text:latest"
+        - name: RAG_EMBEDDING_MODEL_AUTO_UPDATE
+          value: "true"
+        - name: CHUNK_SIZE
+          value: "1500"
+        - name: CHUNK_OVERLAP
+          value: "100"
+        - name: TOP_K
+          value: "5"
+        - name: RELEVANCE_THRESHOLD
+          value: "0.5"
+        - name: ENABLE_IMAGE_GENERATION
+          value: "false"
+        - name: ENABLE_COMMUNITY_SHARING
+          value: "false"
+        - name: WEBUI_AUTH
+          value: "false"
+        - name: DEFAULT_MODELS
+          value: "llama3.2:latest,phi3:mini"
+        - name: DEFAULT_USER_ROLE
+          value: "user"
+        - name: WEBUI_URL
+          value: "http://ai-rag.apps.crc.testing"
+        - name: CHROMA_HTTP_HOST
+          value: "chromadb"
+        - name: CHROMA_HTTP_PORT
+          value: "8000"
+        - name: VECTOR_DB
+          value: "chroma"
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1"
+        volumeMounts:
+        - name: webui-data
+          mountPath: /app/backend/data
+        - name: webui-docs
+          mountPath: /app/backend/static/docs
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 15
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+      volumes:
+      - name: webui-data
+        persistentVolumeClaim:
+          claimName: webui-data-pvc
+      - name: webui-docs
+        persistentVolumeClaim:
+          claimName: webui-docs-pvc
+      serviceAccountName: ai-rag-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+  triggers:
+  - type: ConfigChange
+  - type: ImageChange
+    imageChangeParams:
+      automatic: true
+      containerNames:
+      - open-webui
+      from:
+        kind: ImageStreamTag
+        name: 'open-webui:main'
+        namespace: ai-rag
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui
+  namespace: ai-rag
+  labels:
+    app: open-webui
+  annotations:
+    service.alpha.openshift.io/serving-cert-secret-name: open-webui-tls
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+    protocol: TCP
+  selector:
+    app: open-webui
+    deploymentconfig: open-webui
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: webui-data-pvc
+  namespace: ai-rag
+  labels:
+    app: open-webui
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: gp2
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: webui-docs-pvc
+  namespace: ai-rag
+  labels:
+    app: open-webui
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: gp2
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: webui-secret
+  namespace: ai-rag
+type: Opaque
+stringData:
+  secret-key: "ai-rag-openshift-secret-key-change-in-production"

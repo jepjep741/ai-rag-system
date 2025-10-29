@@ -1,0 +1,180 @@
+# Default values for ai-rag
+replicaCount: 1
+
+namespace: ai-rag
+
+# Ollama configuration
+ollama:
+  enabled: true
+  image:
+    repository: ollama/ollama
+    tag: latest
+    pullPolicy: Always
+  service:
+    type: ClusterIP
+    port: 11434
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: standard
+  resources:
+    requests:
+      memory: "4Gi"
+      cpu: "2"
+    limits:
+      memory: "8Gi"
+      cpu: "4"
+  env:
+    OLLAMA_HOST: "0.0.0.0"
+    OLLAMA_KEEP_ALIVE: "24h"
+  models:
+    - llama3.2:latest
+    - phi3:mini
+    - nomic-embed-text:latest
+
+# Open WebUI configuration
+openWebUI:
+  enabled: true
+  image:
+    repository: ghcr.io/open-webui/open-webui
+    tag: main
+    pullPolicy: Always
+  service:
+    type: NodePort
+    port: 8080
+    nodePort: 30080
+  persistence:
+    dataSize: 10Gi
+    docsSize: 10Gi
+    storageClass: standard
+  resources:
+    requests:
+      memory: "1Gi"
+      cpu: "500m"
+    limits:
+      memory: "2Gi"
+      cpu: "1"
+  env:
+    ENABLE_RAG_WEB_SEARCH: "true"
+    RAG_EMBEDDING_MODEL: "nomic-embed-text:latest"
+    CHUNK_SIZE: "1500"
+    CHUNK_OVERLAP: "100"
+    TOP_K: "5"
+    RELEVANCE_THRESHOLD: "0.5"
+    WEBUI_AUTH: "false"
+    DEFAULT_MODELS: "llama3.2:latest,phi3:mini"
+
+# ChromaDB configuration
+chromadb:
+  enabled: true
+  image:
+    repository: chromadb/chroma
+    tag: latest
+    pullPolicy: Always
+  service:
+    type: ClusterIP
+    port: 8000
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: standard
+  resources:
+    requests:
+      memory: "1Gi"
+      cpu: "500m"
+    limits:
+      memory: "2Gi"
+      cpu: "1"
+  env:
+    IS_PERSISTENT: "TRUE"
+    ANONYMIZED_TELEMETRY: "FALSE"
+    ALLOW_RESET: "TRUE"
+
+# Qdrant configuration
+qdrant:
+  enabled: true
+  image:
+    repository: qdrant/qdrant
+    tag: latest
+    pullPolicy: Always
+  service:
+    type: ClusterIP
+    port: 6333
+    grpcPort: 6334
+  persistence:
+    storageSize: 10Gi
+    snapshotsSize: 5Gi
+    storageClass: standard
+  resources:
+    requests:
+      memory: "1Gi"
+      cpu: "500m"
+    limits:
+      memory: "2Gi"
+      cpu: "1"
+  env:
+    QDRANT__LOG_LEVEL: "INFO"
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  hosts:
+    - host: ai-rag.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# GPU support (optional)
+gpu:
+  enabled: false
+  nvidia:
+    enabled: false
+    devicePlugin:
+      enabled: false
+    resources:
+      limits:
+        nvidia.com/gpu: 1
+
+# Monitoring
+monitoring:
+  enabled: false
+  prometheus:
+    enabled: false
+  grafana:
+    enabled: false
+
+# Autoscaling
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+# Security
+security:
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    fsGroup: 1000
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: false
+
+# Node selector
+nodeSelector: {}
+
+# Tolerations
+tolerations: []
+
+# Affinity
+affinity: {}

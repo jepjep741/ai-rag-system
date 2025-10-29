@@ -1,0 +1,95 @@
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: ollama
+  namespace: ai-rag
+  labels:
+    app: ollama
+    component: llm
+spec:
+  lookupPolicy:
+    local: false
+  tags:
+  - name: latest
+    from:
+      kind: DockerImage
+      name: docker.io/ollama/ollama:latest
+    importPolicy:
+      scheduled: true
+    referencePolicy:
+      type: Source
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: open-webui
+  namespace: ai-rag
+  labels:
+    app: open-webui
+    component: ui
+spec:
+  lookupPolicy:
+    local: false
+  tags:
+  - name: main
+    from:
+      kind: DockerImage
+      name: ghcr.io/open-webui/open-webui:main
+    importPolicy:
+      scheduled: true
+    referencePolicy:
+      type: Source
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: chromadb
+  namespace: ai-rag
+  labels:
+    app: chromadb
+    component: vectordb
+spec:
+  lookupPolicy:
+    local: false
+  tags:
+  - name: latest
+    from:
+      kind: DockerImage
+      name: docker.io/chromadb/chroma:latest
+    importPolicy:
+      scheduled: true
+    referencePolicy:
+      type: Source
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: qdrant
+  namespace: ai-rag
+  labels:
+    app: qdrant
+    component: vectordb
+spec:
+  lookupPolicy:
+    local: false
+  tags:
+  - name: latest
+    from:
+      kind: DockerImage
+      name: docker.io/qdrant/qdrant:latest
+    importPolicy:
+      scheduled: true
+    referencePolicy:
+      type: Source
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: ai-rag-custom
+  namespace: ai-rag
+  labels:
+    app: ai-rag
+    component: custom
+spec:
+  lookupPolicy:
+    local: true

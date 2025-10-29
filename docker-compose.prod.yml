@@ -1,0 +1,162 @@
+version: '3.8'
+
+# Tuotantoversio - sisältää autentikoinnin ja SSL-tuen
+
+services:
+  # Nginx reverse proxy SSL-tuella
+  nginx:
+    image: nginx:alpine
+    container_name: nginx-proxy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - open-webui
+    networks:
+      - rag-network
+    restart: unless-stopped
+
+  # Ollama palvelu
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama-prod
+    volumes:
+      - ollama_models:/root/.ollama
+    expose:
+      - "11434"
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+      - OLLAMA_KEEP_ALIVE=24h
+      - OLLAMA_NUM_PARALLEL=2
+    deploy:
+      resources:
+        limits:
+          memory: 16G
+          cpus: '4'
+        reservations:
+          memory: 8G
+          cpus: '2'
+    networks:
+      - rag-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Open WebUI tuotantokonfiguraatiolla
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui-prod
+    volumes:
+      - webui_data:/app/backend/data
+      - ./documents:/app/backend/documents:ro
+    expose:
+      - "8080"
+    environment:
+      # Ollama yhteys
+      - OLLAMA_BASE_URL=http://ollama:11434
+
+      # Autentikointi
+      - WEBUI_AUTH=true
+      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-your-secret-key-here}
+      - ENABLE_SIGNUP=false
+      - DEFAULT_USER_ROLE=pending
+
+      # RAG asetukset
+      - ENABLE_RAG_WEB_SEARCH=true
+      - RAG_EMBEDDING_MODEL=nomic-embed-text:latest
+      - DOCS_DIR=/app/backend/documents
+      - CHUNK_SIZE=1000
+      - CHUNK_OVERLAP=200
+      - TOP_K=10
+      - RELEVANCE_THRESHOLD=0.7
+
+      # Turvallisuus
+      - ENABLE_ADMIN_EXPORT=false
+      - ENABLE_LOCAL_WEB_FETCH=false
+      - ENABLE_COMMUNITY_SHARING=false
+
+      # Suorituskyky
+      - RAG_TEMPLATE_CACHE_TTL=3600
+      - ENABLE_CACHE=true
+
+      # Lokitus
+      - LOG_LEVEL=info
+
+    networks:
+      - rag-network
+    depends_on:
+      ollama:
+        condition: service_healthy
+      chromadb:
+        condition: service_started
+    restart: unless-stopped
+
+  # ChromaDB tuotantoasetuksilla
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: chromadb-prod
+    volumes:
+      - chroma_data:/chroma/chroma
+    expose:
+      - "8000"
+    environment:
+      - IS_PERSISTENT=TRUE
+      - PERSIST_DIRECTORY=/chroma/chroma
+      - ANONYMIZED_TELEMETRY=FALSE
+      - CHROMA_SERVER_AUTH_PROVIDER=token
+      - CHROMA_SERVER_AUTH_CREDENTIALS=${CHROMA_TOKEN:-your-chroma-token}
+      - CHROMA_SERVER_LOG_LEVEL=INFO
+    networks:
+      - rag-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Backup service
+  backup:
+    image: alpine:latest
+    container_name: rag-backup
+    volumes:
+      - webui_data:/data/webui:ro
+      - chroma_data:/data/chroma:ro
+      - ollama_models:/data/models:ro
+      - ./backups:/backups
+    environment:
+      - BACKUP_SCHEDULE=${BACKUP_SCHEDULE:-0 2 * * *}
+    command: >
+      sh -c "
+      apk add --no-cache tar gzip &&
+      while true; do
+        echo 'Performing backup...' &&
+        tar -czf /backups/backup_$$(date +%Y%m%d_%H%M%S).tar.gz /data &&
+        find /backups -type f -mtime +7 -delete &&
+        sleep 86400
+      done"
+    networks:
+      - rag-network
+    restart: unless-stopped
+
+networks:
+  rag-network:
+    driver: bridge
+    name: ai-rag-network-prod
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+
+volumes:
+  ollama_models:
+    driver: local
+  webui_data:
+    driver: local
+  chroma_data:
+    driver: local
